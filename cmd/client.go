@@ -98,7 +98,11 @@ func runClient() {
 		}
 	} else {
 		fmt.Printf("Getting PRs from GH\n")
-		ghClient = github.NewClient(os.Getenv("GITHUB_TOKEN"), orgName, repoName, zerolog.Ctx(globalCtx))
+		var err error
+		ghClient, err = github.NewClient(os.Getenv("GITHUB_TOKEN"), orgName, repoName, zerolog.Ctx(globalCtx))
+		if err != nil {
+			panic(err)
+		}
 
 		if prNumber != 0 {
 			err := ghClient.CommitContains(cfg.RequireMsgsInCommit, orgName, repoName, prNumber)

@@ -16,6 +16,8 @@ package gojenkins
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"strconv"
 )
 
@@ -42,6 +44,7 @@ type taskResponse struct {
 	Actions                    []generalAction `json:"actions"`
 	Blocked                    bool            `json:"blocked"`
 	Buildable                  bool            `json:"buildable"`
+	Cancelled                  bool            `json:"cancelled"`
 	BuildableStartMilliseconds int64           `json:"buildableStartMilliseconds"`
 	ID                         int64           `json:"id"`
 	InQueueSince               int64           `json:"inQueueSince"`
@@ -99,6 +102,9 @@ func (q *Queue) GetTasksForJob(name string) []*Task {
 // CancelTask cancels a queued task by its ID.
 func (q *Queue) CancelTask(ctx context.Context, id int64) (bool, error) {
 	task := q.GetTaskById(id)
+	if task == nil {
+		return false, fmt.Errorf("queue task %d not found", id)
+	}
 	return task.Cancel(ctx)
 }
 
@@ -107,11 +113,12 @@ func (t *Task) Cancel(ctx context.Context) (bool, error) {
 	qr := map[string]string{
 		"id": strconv.FormatInt(t.Raw.ID, 10),
 	}
-	response, err := t.Jenkins.Requester.Post(ctx, t.Jenkins.GetQueueUrl()+"/cancelItem", nil, t.Raw, qr)
+	response, err := t.Jenkins.Requester.Post(ctx, t.Jenkins.GetQueueUrl()+"/cancelItem", nil, nil, qr)
 	if err != nil {
 		return false, err
 	}
-	return response.StatusCode == 200, nil
+	// Jenkins answers a successful cancellation with 204 No Content (older versions redirect).
+	return response.StatusCode == http.StatusOK || response.StatusCode == http.StatusNoContent, nil
 }
 
 // GetJob returns the job associated with this task.

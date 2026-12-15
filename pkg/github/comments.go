@@ -20,7 +20,7 @@ import (
 	"regexp"
 
 	"github.com/cilium/github-actions/pkg/jenkins"
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 type MLHCommand string
@@ -37,14 +37,14 @@ var (
 // CommentAndOpenIssue creates a comment and (re-)opens a GH issue in case it is
 // closed.
 func (c *Client) CommentAndOpenIssue(ctx context.Context, owner, repo string, issueNumber int, body string) error {
-	_, _, err := c.GHClient.Issues.CreateComment(ctx, owner, repo, issueNumber, &gh.IssueComment{
-		Body: &body,
+	_, _, err := c.GHClient.Issues.CreateComment(ctx, owner, repo, issueNumber, gh.IssueCommentRequest{
+		Body: body,
 	})
 	if err != nil {
 		return err
 	}
 
-	_, _, err = c.GHClient.Issues.Edit(ctx, owner, repo, issueNumber, &gh.IssueRequest{
+	_, _, err = c.GHClient.Issues.Update(ctx, owner, repo, issueNumber, gh.UpdateIssueRequest{
 		State: func() *string { return new("open") }(),
 	})
 
@@ -53,10 +53,10 @@ func (c *Client) CommentAndOpenIssue(ctx context.Context, owner, repo string, is
 
 // CreateIssue creates a new GH issue. Returns the issue number created.
 func (c *Client) CreateIssue(ctx context.Context, owner, repo string, title, body string, labels []string) (int, error) {
-	ghIssue, _, err := c.GHClient.Issues.Create(ctx, owner, repo, &gh.IssueRequest{
-		Title:  &title,
+	ghIssue, _, err := c.GHClient.Issues.Create(ctx, owner, repo, gh.CreateIssueRequest{
+		Title:  title,
 		Body:   &body,
-		Labels: &labels,
+		Labels: labels,
 	})
 	if err != nil {
 		return 0, err

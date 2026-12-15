@@ -17,7 +17,7 @@ package github
 import (
 	"context"
 
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 type PRLabels map[string]struct{}

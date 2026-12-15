@@ -19,7 +19,7 @@ import (
 	"regexp"
 
 	"github.com/cilium/github-actions/pkg/progress"
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 // GetPRsFailures returns a map of 'open' non-draft PRs Numbers that maps to
@@ -127,15 +127,15 @@ func (c *Client) getPRTriggerComment(ctx context.Context, orgName, repo string, 
 }
 
 func (c *Client) createComment(ctx context.Context, orgName, repo string, number int, body string) error {
-	_, _, err := c.GHClient.Issues.CreateComment(ctx, orgName, repo, number, &gh.IssueComment{
-		Body: &body,
+	_, _, err := c.GHClient.Issues.CreateComment(ctx, orgName, repo, number, gh.IssueCommentRequest{
+		Body: body,
 	})
 	return err
 }
 
 func (c *Client) editComment(ctx context.Context, orgName, repo string, commentID int64, body string) error {
-	_, _, err := c.GHClient.Issues.EditComment(ctx, orgName, repo, commentID, &gh.IssueComment{
-		Body: &body,
+	_, _, err := c.GHClient.Issues.UpdateComment(ctx, orgName, repo, commentID, gh.IssueCommentRequest{
+		Body: body,
 	})
 	return err
 }

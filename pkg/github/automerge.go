@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 type AutoMerge struct {
@@ -175,8 +175,8 @@ func (c *Client) AutoMerge(
 	if false {
 		ctx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		_, _, err = c.GHClient.Issues.CreateComment(ctx, owner, repoName, prNumber, &gh.IssueComment{
-			Body: func() *string { return new(fmt.Sprintf("Setting %s to let a human merge this PR.", cfg.Label)) }(),
+		_, _, err = c.GHClient.Issues.CreateComment(ctx, owner, repoName, prNumber, gh.IssueCommentRequest{
+			Body: fmt.Sprintf("Setting %s to let a human merge this PR.", cfg.Label),
 		})
 		if err != nil {
 			return err

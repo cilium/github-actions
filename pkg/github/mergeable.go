@@ -20,7 +20,7 @@ import (
 	"regexp"
 	"time"
 
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 type PRLabelConfig struct {
@@ -91,8 +91,8 @@ func (c *Client) BlockPRWith(blockPRConfig BlockPRWith, owner, repoName string, 
 			if lblsUnset.Helper != "" && !subslice(lblsUnset.SetLabels, prLabels) {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				cancels = append(cancels, cancel)
-				_, _, err := c.GHClient.Issues.CreateComment(ctx, owner, repoName, prNumber, &gh.IssueComment{
-					Body: &lblsUnset.Helper,
+				_, _, err := c.GHClient.Issues.CreateComment(ctx, owner, repoName, prNumber, gh.IssueCommentRequest{
+					Body: lblsUnset.Helper,
 				})
 				if err != nil {
 					return false, nil, err

@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/cilium/github-actions/pkg/jenkins"
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 	"github.com/rs/zerolog"
 	"golang.org/x/oauth2"
 )
@@ -42,23 +42,27 @@ type Client struct {
 	clientMode bool
 }
 
-func NewClient(ghToken string, orgName, repo string, logger *zerolog.Logger) *Client {
-	return &Client{
-		GHClient: gh.NewClient(
-			oauth2.NewClient(
-				context.Background(),
-				oauth2.StaticTokenSource(
-					&oauth2.Token{
-						AccessToken: ghToken,
-					},
-				),
+func NewClient(ghToken string, orgName, repo string, logger *zerolog.Logger) (*Client, error) {
+	ghClient, err := gh.NewClient(gh.WithHTTPClient(
+		oauth2.NewClient(
+			context.Background(),
+			oauth2.StaticTokenSource(
+				&oauth2.Token{
+					AccessToken: ghToken,
+				},
 			),
 		),
+	))
+	if err != nil {
+		return nil, err
+	}
+	return &Client{
+		GHClient:   ghClient,
 		orgName:    orgName,
 		repoName:   repo,
 		clientMode: true,
 		log:        logger,
-	}
+	}, nil
 }
 
 func NewClientFromGHClient(ghClient *gh.Client, orgName, repo string, logger *zerolog.Logger) *Client {

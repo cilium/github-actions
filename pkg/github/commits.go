@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	gh "github.com/google/go-github/v85/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 type MsgInCommit struct {
@@ -131,8 +131,8 @@ func (c *Client) CommitContains(msgsInCommit []MsgInCommit, owner, repoName stri
 		comment = fmt.Sprintf(comment, strings.Join(commits, ", "))
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		cancels = append(cancels, cancel)
-		_, _, err = c.GHClient.Issues.CreateComment(ctx, owner, repoName, prNumber, &gh.IssueComment{
-			Body: &comment,
+		_, _, err = c.GHClient.Issues.CreateComment(ctx, owner, repoName, prNumber, gh.IssueCommentRequest{
+			Body: comment,
 		})
 		if err != nil {
 			return err

@@ -20,7 +20,9 @@ package gojenkins
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"regexp"
+	"strings"
 )
 
 var baseURLRegex *regexp.Regexp
@@ -49,16 +51,17 @@ type PipelineRun struct {
 
 // PipelineNode represents a stage or step within a pipeline run.
 type PipelineNode struct {
-	Run            *PipelineRun
-	Base           string
-	URLs           map[string]map[string]string `json:"_links"`
-	ID             string
-	Name           string
-	Status         string
-	StartTime      int64 `json:"startTimeMillis"`
-	Duration       int64 `json:"durationMillis"`
-	StageFlowNodes []PipelineNode
-	ParentNodes    []int64
+	Run                  *PipelineRun
+	Base                 string
+	URLs                 map[string]map[string]string `json:"_links"`
+	ID                   string
+	Name                 string
+	ParameterDescription string
+	Status               string
+	StartTime            int64 `json:"startTimeMillis"`
+	Duration             int64 `json:"durationMillis"`
+	StageFlowNodes       []PipelineNode
+	ParentNodes          []int64
 }
 
 // PipelineInputAction represents a pending input action that requires user interaction.
@@ -90,17 +93,35 @@ type PipelineNodeLog struct {
 
 // utility function to fill in the Base fields under PipelineRun
 func (run *PipelineRun) update() {
-	href := run.URLs["self"]["href"]
-	if matches := baseURLRegex.FindStringSubmatch(href); len(matches) > 1 {
-		run.Base = matches[1]
-	}
+	run.Base = baseFromWFAPIHref(run.URLs["self"]["href"], run.Job)
 	for i := range run.Stages {
 		run.Stages[i].Run = run
-		href := run.Stages[i].URLs["self"]["href"]
-		if matches := baseURLRegex.FindStringSubmatch(href); len(matches) > 1 {
-			run.Stages[i].Base = matches[1]
+		run.Stages[i].Base = baseFromWFAPIHref(run.Stages[i].URLs["self"]["href"], run.Job)
+	}
+}
+
+func baseFromWFAPIHref(href string, job *Job) string {
+	matches := baseURLRegex.FindStringSubmatch(href)
+	if len(matches) <= 1 {
+		return ""
+	}
+
+	base := matches[1]
+	if job != nil && job.Jenkins != nil {
+		server := strings.TrimRight(job.Jenkins.Server, "/")
+		strippedServer := strings.HasPrefix(base, server)
+		base = strings.TrimPrefix(base, server)
+		if !strippedServer {
+			if serverURL, err := url.Parse(server); err == nil {
+				serverPath := strings.TrimRight(serverURL.Path, "/")
+				base = strings.TrimPrefix(base, serverPath)
+			}
 		}
 	}
+	if base != "" && !strings.HasPrefix(base, "/") {
+		base = "/" + base
+	}
+	return base
 }
 
 // GetPipelineRuns returns all pipeline runs for a pipeline job.
@@ -110,8 +131,8 @@ func (job *Job) GetPipelineRuns(ctx context.Context) (pr []PipelineRun, err erro
 		return nil, err
 	}
 	for i := range pr {
-		pr[i].update()
 		pr[i].Job = job
+		pr[i].update()
 	}
 
 	return pr, nil
@@ -125,8 +146,8 @@ func (job *Job) GetPipelineRun(ctx context.Context, id string) (pr *PipelineRun,
 	if err != nil {
 		return nil, err
 	}
-	pr.update()
 	pr.Job = job
+	pr.update()
 
 	return pr, nil
 }
@@ -147,7 +168,7 @@ func (pr *PipelineRun) GetPendingInputActions(ctx context.Context) (PIAs []Pipel
 func (pr *PipelineRun) GetArtifacts(ctx context.Context) (artifacts []PipelineArtifact, err error) {
 	artifacts = make([]PipelineArtifact, 0)
 	href := pr.Base + "/wfapi/artifacts"
-	_, err = pr.Job.Jenkins.Requester.GetJSON(ctx, href, artifacts, nil)
+	_, err = pr.Job.Jenkins.Requester.GetJSON(ctx, href, &artifacts, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +183,11 @@ func (pr *PipelineRun) GetNode(ctx context.Context, id string) (node *PipelineNo
 	_, err = pr.Job.Jenkins.Requester.GetJSON(ctx, href, node, nil)
 	if err != nil {
 		return nil, err
+	}
+	node.Run = pr
+	href = node.URLs["self"]["href"]
+	if matches := baseURLRegex.FindStringSubmatch(href); len(matches) > 1 {
+		node.Base = matches[1]
 	}
 
 	return node, nil

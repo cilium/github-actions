@@ -45,6 +45,9 @@ type InnerJob struct {
 	Name  string `json:"name"`
 	Url   string `json:"url"`
 	Color string `json:"color"`
+	// FullName is the path of the job from the Jenkins root, e.g. "folder/subfolder/job".
+	// It is only populated by Jenkins.GetAllJobNamesRecursive.
+	FullName string `json:"-"`
 }
 
 // ParameterDefinition represents a build parameter definition for a parameterized job.
@@ -53,9 +56,10 @@ type ParameterDefinition struct {
 		Name  string      `json:"name"`
 		Value interface{} `json:"value"`
 	} `json:"defaultParameterValue"`
-	Description string `json:"description"`
-	Name        string `json:"name"`
-	Type        string `json:"type"`
+	Choices     []string `json:"choices"`
+	Description string   `json:"description"`
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
 }
 
 // JobResponse represents the JSON response from the Jenkins API for a job.
@@ -107,6 +111,62 @@ func (j *Job) parentBase() string {
 	return j.Base[:strings.LastIndex(j.Base, "/job/")]
 }
 
+func normalizeJobFullName(name string) string {
+	name = strings.Trim(name, "/")
+	parts := strings.Split(name, "/")
+	cleaned := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != "" {
+			cleaned = append(cleaned, part)
+		}
+	}
+	return strings.Join(cleaned, "/")
+}
+
+func jobBaseFromFullName(name string) string {
+	name = normalizeJobFullName(name)
+	if name == "" {
+		return ""
+	}
+	return "/job/" + strings.Join(strings.Split(name, "/"), "/job/")
+}
+
+func jobFullNameFromBase(base string) string {
+	base = strings.Trim(base, "/")
+	if base == "" {
+		return ""
+	}
+
+	parts := strings.Split(base, "/")
+	names := make([]string, 0, len(parts)/2)
+	for i := 0; i < len(parts); i += 2 {
+		if parts[i] != "job" || i+1 >= len(parts) {
+			return ""
+		}
+		names = append(names, parts[i+1])
+	}
+	return strings.Join(names, "/")
+}
+
+func splitJobParentAndName(fullName string) (string, string) {
+	fullName = normalizeJobFullName(fullName)
+	idx := strings.LastIndex(fullName, "/")
+	if idx == -1 {
+		return "", fullName
+	}
+	return fullName[:idx], fullName[idx+1:]
+}
+
+func (j *Job) copySourceFullName() string {
+	if j.Raw != nil && j.Raw.FullName != "" {
+		return normalizeJobFullName(j.Raw.FullName)
+	}
+	if fullName := jobFullNameFromBase(j.Base); fullName != "" {
+		return fullName
+	}
+	return normalizeJobFullName(j.GetName())
+}
+
 // History represents a build history entry with status and timestamp information.
 type History struct {
 	BuildDisplayName string
@@ -133,12 +193,15 @@ func (j *Job) GetDetails() *JobResponse {
 // GetBuild retrieves a specific build by its build number.
 func (j *Job) GetBuild(ctx context.Context, id int64) (*Build, error) {
 
-	// Support customized server URL,
-	// i.e. Server : https://<domain>/jenkins/job/JOB1
-	// "https://<domain>/jenkins/" is the server URL,
-	// we are expecting jobURL = "job/JOB1"
-	jobURL := strings.ReplaceAll(j.Raw.URL, j.Jenkins.Server, "")
-	build := Build{Jenkins: j.Jenkins, Job: j, Raw: new(BuildResponse), Depth: 1, Base: jobURL + "/" + strconv.FormatInt(id, 10)}
+	// Support Jenkins instances served from a context path.
+	jobURL := strings.TrimPrefix(j.Raw.URL, strings.TrimRight(j.Jenkins.Server, "/"))
+	if jobURL == j.Raw.URL {
+		jobURL = j.Base
+	}
+	jobURL = "/" + strings.Trim(jobURL, "/")
+	buildBase := strings.TrimRight(jobURL, "/") + "/" + strconv.FormatInt(id, 10)
+
+	build := Build{Jenkins: j.Jenkins, Job: j, Raw: new(BuildResponse), Depth: 1, Base: buildBase}
 	status, err := build.Poll(ctx)
 	if err != nil {
 		return nil, err
@@ -225,7 +288,7 @@ func (j *Job) GetBuildsFields(ctx context.Context, fields []string, custom inter
 	return nil
 }
 
-// Returns All Builds with Number and URL
+// GetAllBuildIds returns all builds with number and URL.
 func (j *Job) GetAllBuildIds(ctx context.Context) ([]JobBuild, error) {
 	var buildsResp struct {
 		Builds []JobBuild `json:"allBuilds"`
@@ -363,21 +426,27 @@ func (j *Job) Create(ctx context.Context, config string, qr ...interface{}) (*Jo
 		return nil, err
 	}
 	if resp.StatusCode == 200 {
-		_, _ = j.Poll(ctx)
+		if _, err := j.Poll(ctx); err != nil {
+			return nil, err
+		}
 		return j, nil
 	}
 	return nil, errors.New(strconv.Itoa(resp.StatusCode))
 }
 
 // Copy creates a copy of the job with the specified destination name.
+// The destination is a slash-separated path from the Jenkins root (e.g. "folder/copy"); a bare
+// name creates the copy at the root, not next to the source job.
 func (j *Job) Copy(ctx context.Context, destinationName string) (*Job, error) {
-	qr := map[string]string{"name": destinationName, "from": j.GetName(), "mode": "copy"}
-	resp, err := j.Jenkins.Requester.Post(ctx, j.parentBase()+"/createItem", nil, nil, qr)
+	destinationFullName := normalizeJobFullName(destinationName)
+	destinationParent, destinationLeaf := splitJobParentAndName(destinationFullName)
+	qr := map[string]string{"name": destinationLeaf, "from": j.copySourceFullName(), "mode": "copy"}
+	resp, err := j.Jenkins.Requester.Post(ctx, jobBaseFromFullName(destinationParent)+"/createItem", nil, nil, qr)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode == 200 {
-		newJob := &Job{Jenkins: j.Jenkins, Raw: new(JobResponse), Base: "/job/" + destinationName}
+		newJob := &Job{Jenkins: j.Jenkins, Raw: new(JobResponse), Base: jobBaseFromFullName(destinationFullName)}
 		_, err := newJob.Poll(ctx)
 		if err != nil {
 			return nil, err
