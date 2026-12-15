@@ -96,6 +96,8 @@ resource "google_compute_backend_service" "backend_service" {
   name                  = "backend-service"
   load_balancing_scheme = "EXTERNAL"
   protocol              = "HTTP"
+  # Terraform removes the old VM from the group before it adds the new one, so the group stays empty while the old VM drains.
+  connection_draining_timeout_sec = 10
   backend {
     group = google_compute_instance_group.instance_group.self_link
   }
