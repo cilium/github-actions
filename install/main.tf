@@ -4,57 +4,32 @@ provider "google" {
   region      = var.region
 }
 
-locals {
-  instance_name = format("%s-%s", var.instance_name, substr(md5(module.gce-advanced-container.container.image), 0, 8))
+data "google_compute_image" "cos" {
+  family  = "cos-stable"
+  project = "cos-cloud"
 }
 
-module "gce-advanced-container" {
-  source = "github.com/terraform-google-modules/terraform-google-container-vm"
-
-  container = {
-    image = var.container_image
-    tty : true
-    env = [
-      {
-        name  = "GITHUB_APP_INTEGRATION_ID"
-        value = file("${path.module}/secrets/gh_app_integration_id")
-      },
-      {
-        name  = "GITHUB_OAUTH_CLIENT_ID"
-        value = file("${path.module}/secrets/gh_oauth_client_id")
-      },
-      {
-        name  = "GITHUB_OAUTH_CLIENT_SECRET"
-        value = file("${path.module}/secrets/gh_oauth_client_secret")
-      },
-      {
-        name  = "GITHUB_APP_WEBHOOK_SECRET"
-        value = file("${path.module}/secrets/gh_app_webhook_secret")
-      },
-      {
-        name  = "GITHUB_APP_PRIVATE_KEY"
-        value = file("${path.module}/secrets/gh_private.key")
-      },
-      {
-        name  = "LISTEN_PORT"
-        value = "80"
-      },
-      {
-        name  = "CONFIG_PATHS"
-        value = ".github/cilium-actions.yml,.github/maintainers-little-helper.yaml"
-      },
-      {
-        name  = "LISTEN_ADDRESS"
-        value = "0.0.0.0"
-      },
-      {
-        name  = "GITHUB_V3_API_URL"
-        value = "https://api.github.com/"
-      }
-    ]
+locals {
+  container_env = {
+    GITHUB_APP_INTEGRATION_ID  = trimspace(file("${path.module}/secrets/gh_app_integration_id"))
+    GITHUB_OAUTH_CLIENT_ID     = trimspace(file("${path.module}/secrets/gh_oauth_client_id"))
+    GITHUB_OAUTH_CLIENT_SECRET = trimspace(file("${path.module}/secrets/gh_oauth_client_secret"))
+    GITHUB_APP_WEBHOOK_SECRET  = trimspace(file("${path.module}/secrets/gh_app_webhook_secret"))
+    # A docker env file holds one line per variable; cmd/main.go turns "\n" back into newlines.
+    GITHUB_APP_PRIVATE_KEY = replace(trimspace(file("${path.module}/secrets/gh_private.key")), "\n", "\\n")
+    LISTEN_PORT            = "80"
+    CONFIG_PATHS           = ".github/cilium-actions.yml,.github/maintainers-little-helper.yaml"
+    LISTEN_ADDRESS         = "0.0.0.0"
+    GITHUB_V3_API_URL      = "https://api.github.com/"
   }
 
-  restart_policy = "Always"
+  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    image = var.container_image
+    env   = local.container_env
+  })
+
+  # cloud-init only runs at boot, so a new user-data or image needs a new VM.
+  instance_name = format("%s-%s", var.instance_name, substr(md5("${local.user_data}${data.google_compute_image.cos.self_link}"), 0, 8))
 }
 
 resource "google_compute_instance" "vm" {
@@ -65,7 +40,7 @@ resource "google_compute_instance" "vm" {
 
   boot_disk {
     initialize_params {
-      image = module.gce-advanced-container.source_image
+      image = data.google_compute_image.cos.self_link
     }
   }
 
@@ -79,11 +54,7 @@ resource "google_compute_instance" "vm" {
   tags = ["http-server"]
 
   metadata = {
-    gce-container-declaration = module.gce-advanced-container.metadata_value
-  }
-
-  labels = {
-    container-vm = module.gce-advanced-container.vm_container_label
+    user-data = local.user_data
   }
 
   service_account {

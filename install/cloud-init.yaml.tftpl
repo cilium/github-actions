@@ -1,0 +1,36 @@
+#cloud-config
+
+# COS resets /etc on every boot and re-runs this file, so runcmd starts the
+# unit instead of enabling it.
+write_files:
+  - path: /etc/mlh/env
+    permissions: "0600"
+    owner: root
+    content: |
+%{ for key, value in env ~}
+      ${key}=${value}
+%{ endfor ~}
+  - path: /etc/systemd/system/mlh.service
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=Maintainer's Little Helper
+      Wants=network-online.target
+      After=network-online.target docker.service
+      Requires=docker.service
+      StartLimitIntervalSec=0
+
+      [Service]
+      Restart=always
+      RestartSec=5
+      # The COS host firewall only accepts SSH; the LB and its health checks need port 80.
+      ExecStartPre=/bin/sh -c '/sbin/iptables -w -C INPUT -p tcp --dport 80 -j ACCEPT || /sbin/iptables -w -A INPUT -p tcp --dport 80 -j ACCEPT'
+      ExecStartPre=-/usr/bin/docker rm -f mlh
+      ExecStartPre=-/usr/bin/docker pull ${image}
+      ExecStart=/usr/bin/docker run --rm --name mlh --network host --env-file /etc/mlh/env --log-opt max-size=10m --log-opt max-file=5 ${image}
+      ExecStop=/usr/bin/docker stop mlh
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl start mlh.service

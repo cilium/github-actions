@@ -36,13 +36,13 @@ gcloud iam service-accounts keys create ./secrets/account.json \
 ```bash
 gcloud compute ssh \
    --project maintainers-little-helper \
-   --zone us-central1-c \
+   --zone us-central1-a \
    $(terraform output | grep instance_name | cut -d = -f2 | xargs echo -n)
 ```
 
 Inside the VM
 ```bash
-docker logs -f `docker ps -aq`
+sudo journalctl -u mlh -f
 ```
 9. Open https://github.com/organizations/cilium/settings/apps/maintainer-s-little-helper/advanced
    and check if there were deliveries that failed while the upgrade was being
